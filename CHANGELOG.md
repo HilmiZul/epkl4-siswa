@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.3.7 (30 November 2026)
+
+- Fix: unsubs. realtime on unmounted to reduce callback and fetch's stack
+
 ## 3.3.6 (27 November 2026)
 
 - Update pita tanda jurnal sesuai dan tidak sesuai:
