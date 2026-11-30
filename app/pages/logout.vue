@@ -13,21 +13,15 @@
 </template>
 
 <script setup vapor>
-import { onMounted } from 'vue'
-import { useAuthStore } from '~/stores/auth'
-import { resetAllStores } from '~/utils/resetStores'
-
 definePageMeta({ middleware: 'auth' })
 useHead({ title: "Logging out — e-PKL / SMKN 4 Tasikmalaya." })
 
-const auth = useAuthStore()
+let client = usePocketBaseClient()
 
-// Menghentikan realtime, membersihkan state, lalu keluar dari aplikasi.
 function logout() {
-  resetAllStores()
-  auth.logout()
+  client.authStore.clear()
+  client.realtime.unsubscribe()
   navigateTo('/login')
 }
-
 onMounted(() => logout())
 </script>

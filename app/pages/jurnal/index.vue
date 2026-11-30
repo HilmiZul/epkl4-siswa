@@ -200,94 +200,78 @@
 </template>
 
 <script setup vapor>
-import { onMounted, ref } from 'vue'
-import { storeToRefs } from 'pinia'
 import Compressor from 'compressorjs'
-import { useAuthStore } from '~/stores/auth'
-import { useJournalStore } from '~/stores/journal'
-import { useReferenceStore } from '~/stores/reference'
 
 definePageMeta({ middleware: 'auth' })
 useHead({ title: "Jurnal — e-PKL / SMKN 4 Tasikmalaya." })
 
-const config = useRuntimeConfig()
-const host = config.public.apiBaseUrl + ":" + config.public.apiPort
-const auth = useAuthStore()
-const journal = useJournalStore()
-const reference = useReferenceStore()
-
-const { journals, draftCount, notValidCount, hasPostedToday, commentPreview } = storeToRefs(journal)
-
-const prokel = auth.user?.program_keahlian
-const isLoading = ref(true)
-const isLoadingJournals = ref(true)
-const isPosting = ref(false)
-const isSaved = ref(false)
-const elements = ref([])
-const pemetaan = ref([])
-const form = ref({
+let config = useRuntimeConfig()
+let host = config.public.apiBaseUrl + ":" + config.public.apiPort
+let user = usePocketBaseUser()
+let client = usePocketBaseClient()
+let prokel = user.user.value.program_keahlian
+let isLoading = ref(true)
+let isLoadingJournals = ref(true)
+let isPosting = ref(false)
+let isSaved = ref(false)
+let elements = ref([])
+let journals = ref([])
+let pemetaan = ref([])
+let perPage = 30
+let form = ref({
   "deskripsi": "",
   "elemen": "",
-  "siswa": auth.user?.id ?? '',
+  "siswa": user.user.value.id,
   "pembimbing": "",
   "iduka": "",
   "program_keahlian": prokel,
   "foto": "",
   "isDraft": false
 })
-const formEdit = ref({
-  "id": "",
+let formEdit = ref({
   "deskripsi": "",
   "elemen": "",
-  "siswa": auth.user?.id ?? '',
+  "siswa": user.user.value.id,
   "pembimbing": "",
   "iduka": "",
   "program_keahlian": prokel,
   "foto": "",
 })
-const isMovingPage = ref(false)
-const currStudent = ref('')
-const currIduka = ref('')
-const isLoadingKomentar = ref(true)
-const opsiFilterElemen = ref('')
-const siswa = ref()
+let isMovingPage = ref(false)
+let havePostJournalToday = ref(false)
+let today = useServerDay()
+let maxLenDesc = ref(50)
+let currStudent = ref('')
+let currIduka = ref('')
+let notValidCount = ref(0)
+let countDraftJournal = ref(0)
+let isLoadingKomentar = ref(true)
+let pratinjauKomentar = ref()
+let opsiFilterElemen = ref('')
+let siswa = ref()
 
-const countDraftJournal = draftCount
-const havePostJournalToday = hasPostedToday
-const pratinjauKomentar = commentPreview
-
-// Mengambil elemen CP dan konteks pemetaan siswa dari store referensi.
-async function getElemenCp() {
-  isLoading.value = true
-
-  try {
-    const user = auth.hydrate()
-    if (!user?.id || !user?.siswa) return
-
-    const [elemenData, studentUser, mapping] = await Promise.all([
-      reference.fetchElements(user.program_keahlian),
-      reference.fetchStudentUser(user.id),
-      reference.fetchStudentMapping(user.siswa),
-    ])
-
-    elements.value = elemenData
-    siswa.value = studentUser
-    pemetaan.value = mapping.items
-    currStudent.value = studentUser.expand?.siswa?.nama ?? ''
-    currIduka.value = mapping.items[0]?.expand?.iduka?.nama ?? ''
-
-    if (mapping.items.length > 0) {
-      form.value.iduka = mapping.items[0].iduka ?? ''
-      form.value.pembimbing = mapping.items[0].expand?.iduka?.pembimbing_sekolah ?? ''
-    }
-  } finally {
-    isLoading.value = false
-  }
-}
-
-// Menyimpan tanggal jurnal terakhir untuk tombol buat jurnal.
 async function isTodayPostJournal() {
-  await journal.fetchTodayStatus()
+  try {
+    client.autoCancellation(false)
+    let response = await client.collection('jurnal')
+      .getFirstListItem("siswa='" + user.user.value.id + "'", {
+        sort: "-created"
+      })
+    if (response) {
+      let res = response
+      const date = new Date(res.created);
+      const options = {
+        dateStyle: "long",
+      }
+      res.created = new Intl.DateTimeFormat('id-ID', options).format(date)
+      // memeriksa jurnal hari ini, jika belum mengirim maka tombol buat jurnal muncul
+      // jika sudah maka tombol buat jurnal akan hilang :D
+      if (res.created == today) {
+        havePostJournalToday.value = true
+      }
+    }
+  } catch (error) {
+  }
 }
 
 function compressFile(e) {
@@ -313,6 +297,9 @@ function compressFile(e) {
       context.fillText(tanggal, canvas.width / 2, canvas.height / 2 + 190)
     },
     success(result) {
+      // jika nilai isUpdate, maka file berasa dari Edit Jurnal / Draft
+      //if(formEdit.value.isUpdate) formEdit.value.foto = result
+      //else form.value.foto = result
       form.value.foto = result
       formEdit.value.foto = result
     },
@@ -322,111 +309,193 @@ function compressFile(e) {
   })
 }
 
-// Membentuk payload jurnal hanya dari field yang boleh dikirim ke PocketBase.
-function buildJournalPayload(source) {
-  return {
-    deskripsi: source.deskripsi ?? '',
-    elemen: source.elemen ?? '',
-    siswa: source.siswa ?? '',
-    pembimbing: source.pembimbing ?? '',
-    iduka: source.iduka ?? '',
-    program_keahlian: source.program_keahlian ?? '',
-    foto: source.foto ?? '',
-    isDraft: Boolean(source.isDraft),
-  }
-}
 
 // fungsi ini nerima 2 params
 // isDraft untuk menyimpan draft dengan type bool
 // isUpdate untuk membedakan antara Buat Baru atau Update yang berasal dari Edit Jurnal
 // secara default isUpdate bernilai False, ini disesuein sama nama func-nya.
 async function buatJurnalBaru(isDraft, isUpdate=false) {
+  // console.log(form.value)
   isPosting.value = true
   isSaved.value = false
-
-  try {
-    if (isUpdate) {
-      formEdit.value.isDraft = isDraft
-      await journal.updateJournal(formEdit.value.id, buildJournalPayload(formEdit.value))
-    } else {
-      form.value.isDraft = isDraft
-      await journal.createJournal(buildJournalPayload(form.value))
-    }
-
+  client.autoCancellation(false)
+  let response;
+  if(isUpdate) {
+    formEdit.value.isDraft = isDraft
+    response = await client.collection('jurnal').update(formEdit.value.id, formEdit.value)
+  } else {
+    form.value.isDraft = isDraft
+    response = await client.collection('jurnal').create(form.value)
+  }
+  if (response) {
+    isPosting.value = false
     isSaved.value = true
     form.value.elemen = ""
     form.value.deskripsi = ""
     form.value.foto = ""
-  } finally {
-    isPosting.value = false
   }
 }
 
-// Mengambil daftar jurnal halaman pertama melalui store.
 async function getJournals(loading = true) {
   isLoadingJournals.value = loading
+  client.autoCancellation(false)
 
-  const userId = auth.user?.id ?? ''
-  let filter = `siswa="${userId}"`
-
-  if (opsiFilterElemen.value == 'Lain-lain') {
-    filter = `siswa="${userId}" && elemen.elemen="Lain-lain"`
-  } else if (opsiFilterElemen.value == 'sesuai') {
-    filter = `siswa="${userId}" && elemen.elemen!="Lain-lain"`
+  let filter = `siswa="${user.user.value.id}"`
+  if(opsiFilterElemen.value == 'Lain-lain') {
+    filter = `siswa="${user.user.value.id}" && elemen.elemen="Lain-lain"`
+  }
+  else if(opsiFilterElemen.value == 'sesuai') {
+    filter = `siswa="${user.user.value.id}" && elemen.elemen!="Lain-lain"`
   }
 
-  try {
-    await journal.fetchJournals({ filter })
-  } finally {
+  let res = await client.collection('jurnal').getList(1, perPage, {
+    filter: filter,
+    expand: "iduka, pembimbing, siswa.siswa, elemen",
+    sort: "-isDraft, isValid, -created"
+  })
+  if (res) {
     isLoadingJournals.value = false
+    journals.value = res
+    notValidCount.value = 0
+    // console.log(journals.value)
+    // konversi waktu UTC dari server ke full date lokal indo
+    for (let i = 0; i < journals.value.items.length; i++) {
+      const date = new Date(journals.value.items[i].created);
+      const options = {
+        dateStyle: "full",
+        timeStyle: "short"
+      };
+      journals.value.items[i].created = new Intl.DateTimeFormat('id-ID', options).format(date);
+
+      if (!journals.value.items[i].isValid) notValidCount.value++
+    }
   }
 }
 
-// Memuat halaman jurnal berikutnya melalui store.
-async function pagination(_page, loading = true) {
+async function pagination(page, loading = true) {
   isLoadingJournals.value = loading
   isMovingPage.value = true
+  client.autoCancellation(false)
+  let res = await client.collection('jurnal').getList(page, perPage, {
+    filter: "siswa='" + user.user.value.id + "'",
+    expand: "iduka, pembimbing, siswa.siswa, elemen",
+    sort: "isValid, -created"
+  })
+  if (res) {
+    for(let i=0; i<res.items.length; i++) {
+      const date = new Date(res.items[i].created);
+      const options = {
+        dateStyle: "full",
+        timeStyle: "short"
+      };
+      res.items[i].created = new Intl.DateTimeFormat('id-ID', options).format(date);
+    }
 
-  try {
-    await journal.loadMore()
-  } finally {
+    journals.value.page = res.page
+    journals.value.perPage = res.perPage
+    journals.value.totalItems = res.totalItems
+    journals.value.totalPages = res.totalPages
+    journals.value.items = journals.value.items.concat(res.items)
     isLoadingJournals.value = false
     isMovingPage.value = false
   }
 }
 
-// Mengambil jumlah draft jurnal melalui store.
-async function getCountDraftJournal() {
-  await journal.fetchDraftCount()
-}
+async function getElemenCp() {
+  isLoading.value = true
+  client.autoCancellation(false)
+  let res_elemen = await client.collection('elemen_cp').getFullList({
+    filter: "program_keahlian='" + prokel + "'",
+    sort: 'created'
+  })
+  let res_user = await client.collection('student_users').getOne(user.user.value.id, {
+    expand: "siswa"
+  })
 
-// Menampilkan pratinjau komentar dan menandainya sudah dibuka.
-async function getKomentarByIdJurnal(item) {
-  isLoadingKomentar.value = true
-
-  try {
-    await journal.fetchCommentPreview(item)
-  } finally {
-    isLoadingKomentar.value = false
+  if (res_elemen && res_user) {
+    elements.value = res_elemen
+    siswa.value = res_user
+    let res_pemetaan = await client.collection('pemetaan').getFullList({
+      filter: "siswa='" + res_user.siswa + "'",
+      expand: "iduka"
+    })
+    if (res_pemetaan) {
+      isLoading.value = false
+      pemetaan.value = res_pemetaan
+      // currIduka: menyimpan nama IDUKA untuk ditempel kedalam watermark foto
+      currIduka.value = res_pemetaan[0]?.expand?.iduka?.nama
+      if (res_pemetaan.length > 0) {
+        form.value.iduka = res_pemetaan[0].iduka
+        form.value.pembimbing = res_pemetaan[0].expand.iduka.pembimbing_sekolah
+        // console.log(res_pemetaan[0].iduka)
+        // console.log(res_pemetaan[0].expand.iduka.pembimbing_sekolah)
+      }
+    }
   }
 }
 
-// Menghapus spasi awal yang tidak sengaja diketik pada deskripsi.
-function removeSingleSpaceIfEmpty() {
-  if (form.value.deskripsi.length < 1 || form.value.deskripsi[0] == ' ') form.value.deskripsi = ''
-  if (formEdit.value.deskripsi.length < 1 || formEdit.value.deskripsi[0] == ' ') formEdit.value.deskripsi = ''
+async function getPesertaByIdUser() {
+  let res = await client.collection('student_users').getOne(user?.user.value.id, {
+    expand: `siswa`
+  })
+  if (res) {
+    // currStudent: menyimpan nama peserta untuk ditempel kedalam watermark foto
+    currStudent.value = res.expand.siswa.nama
+  }
 }
 
-// Menyalin data jurnal ke form edit agar data pada daftar tidak ikut berubah.
+let removeSingleSpaceIfEmpty = computed(() => {
+  if (form.value.deskripsi.length < 1 || form.value.deskripsi[0] == ' ') form.value.deskripsi = ''
+  if (formEdit.value.deskripsi.length < 1 || formEdit.value.deskripsi[0] == ' ') formEdit.value.deskripsi = ''
+})
+
+// copy data dari form ke formEdit agar tidak mengubah data sementara
+// yang ditampilkan pada list
 function setModalEditJurnal(jurnal) {
-  formEdit.value = { ...jurnal }
+  formEdit.value = jurnal
+}
+
+async function getCountDraftJournal() {
+  let res = await client.collection('jurnal').getFullList({
+    filter: `siswa="${user.user.value.id}" && isDraft=true`
+  })
+  if(res) {
+    countDraftJournal.value = res.length
+  }
+}
+
+async function getKomentarByIdJurnal(journal) {
+  isLoadingKomentar.value = true
+  let res = await client.collection('jurnal_komentar').getList(1,1, {
+    filter: `idJurnal="${journal.id}"`
+  })
+  if(res) {
+    pratinjauKomentar.value = res.items[0]
+    await client.collection('jurnal_komentar').update(pratinjauKomentar.value.id, { isOpen: true })
+    isLoadingKomentar.value = false
+    const date = new Date(pratinjauKomentar.value.created);
+    const options = {
+      dateStyle: "full",
+      timeStyle: "short"
+    }
+    pratinjauKomentar.value.created = new Intl.DateTimeFormat('id-ID', options).format(date);
+  }
 }
 
 onMounted(() => {
   getElemenCp()
   getJournals()
   isTodayPostJournal()
+  getPesertaByIdUser()
   getCountDraftJournal()
+  client.autoCancellation(false)
+  client.collection('jurnal').subscribe('*', function (e) {
+    if (e.action == 'create' || e.action == 'update') {
+      getJournals(false)
+      isTodayPostJournal()
+      getCountDraftJournal()
+    }
+  }, {})
 })
 </script>
 

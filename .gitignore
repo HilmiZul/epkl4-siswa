@@ -26,10 +26,3 @@ logs
 package-lock.json
 bun.lockb
 bun.lock
-
-# Test outputs
-test-results
-playwright-report
-
-# Local plan
-docs/state-management-plan.md

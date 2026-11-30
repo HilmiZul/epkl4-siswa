@@ -167,36 +167,27 @@
 </template>
 
 <script setup vapor>
-import { computed, onMounted, ref } from 'vue'
 import Compressor from 'compressorjs'
-import { useAuthStore } from '~/stores/auth'
-import { useGradeStore } from '~/stores/grade'
-import { useReferenceStore } from '~/stores/reference'
-
 definePageMeta({ middleware: 'auth' })
 useHead({ title: "Nilai — e-PKL / SMKN 4 Tasikmalaya." })
-
-const auth = useAuthStore()
-const grade = useGradeStore()
-const reference = useReferenceStore()
-const config = useRuntimeConfig()
-const host = config.public.apiBaseUrl + ":" + config.public.apiPort
-const siswaId = auth.user?.siswa ?? ''
-
-const isLoading = ref(true)
-const isSending = ref(false)
-const isSaved = ref(false)
-const isErrorCompressOrExt = ref(false)
-const metaPemetaan = ref(null)
-const hasMappingIduka = ref(false)
-const hasMappingTeacher = ref(false)
-
-const certificate = computed(() => grade.certificatesByStudent[siswaId] ?? null)
-const isCertificate = computed(() => Boolean(certificate.value))
-const tempLogoImg = computed(() => certificate.value?.logo ?? '')
-const tempNilaiImg = computed(() => certificate.value?.foto_jurnal_nilai ?? '')
-
-const form = ref({
+let user = usePocketBaseUser()
+let client = usePocketBaseClient()
+let config = useRuntimeConfig()
+let host = config.public.apiBaseUrl+":"+config.public.apiPort
+let isLoading = ref(true)
+let isSending = ref(false)
+let isSaved = ref(false)
+let isError = ref(false)
+let isErrorCompressOrExt = ref(false)
+let isCertificate = ref(false)
+let isLoadingMetaPemetaan = ref(true)
+let prokel = user.user.value.program_keahlian
+let siswa_id = user.user.value.siswa
+let meta_pemetaan = ref()
+let certificate = ref()
+let tempLogoImg = ref()
+let tempNilaiImg = ref()
+let form = ref({
   "nilai_elemen1": 0,
   "nilai_elemen2": 0,
   "nilai_elemen3": 0,
@@ -205,71 +196,79 @@ const form = ref({
   "foto_jurnal_nilai": "",
   "logo": "",
   "isEntrust": false,
+  "isValid": "",
   "nama_pj_penandatangan": "",
   "nomor_pegawai": "",
   "nomor_sertifikat": "",
 })
 
-// Membentuk payload nilai hanya dari field yang boleh dikirim ke PocketBase.
-function buildGradePayload() {
-  return {
-    nilai_elemen1: Number(form.value.nilai_elemen1) || 0,
-    nilai_elemen2: Number(form.value.nilai_elemen2) || 0,
-    nilai_elemen3: Number(form.value.nilai_elemen3) || 0,
-    nilai_elemen4: Number(form.value.nilai_elemen4) || 0,
-    pj_penandatangan: form.value.pj_penandatangan ?? '',
-    foto_jurnal_nilai: form.value.foto_jurnal_nilai ?? '',
-    logo: form.value.logo ?? '',
-    isEntrust: Boolean(form.value.isEntrust),
-    nama_pj_penandatangan: form.value.nama_pj_penandatangan ?? '',
-    nomor_pegawai: form.value.nomor_pegawai ?? '',
-    nomor_sertifikat: form.value.nomor_sertifikat ?? '',
-    iduka: metaPemetaan.value?.iduka ?? '',
-    siswa: siswaId,
-  }
-}
+let hasMappingIduka = ref(false)
+let hasMappingTeacher = ref(false)
 
-// Menyimpan perubahan nilai melalui store.
 async function updateNilai() {
-  if (!certificate.value) return
-
+  form.value.iduka = meta_pemetaan.value.iduka
+  form.value.siswa = siswa_id
   isSending.value = true
   isSaved.value = false
-
   try {
-    await grade.updateGrade(certificate.value.id, buildGradePayload())
-    form.value = { ...certificate.value }
-    isSaved.value = true
-  } finally {
+    let res = await client.collection('nilai').update(certificate.value.id, form.value)
+    if(res) {
+      isSending.value = false
+      isSaved.value = true
+    }
+  } catch(err) {
     isSending.value = false
+    isSaved.value = false
+    isError.value = true
   }
 }
 
-// Mengambil data nilai siswa dari store.
-async function getNilai(loading = true) {
+async function getNilai(loading=true, isCert=false) {
   isLoading.value = loading
-
+  isCertificate.value = isCert
+  client.autoCancellation(false)
   try {
-    const result = await grade.fetchCertificate(siswaId)
-    if (result) form.value = { ...result }
-  } finally {
+    let res = await client.collection('nilai').getFirstListItem(`siswa='${siswa_id}'`, {
+      expand: "iduka, siswa"
+    })
+    if(res) {
+      certificate.value = res
+      form.value = res
+      tempLogoImg.value = certificate.value.logo
+      tempNilaiImg.value = certificate.value.foto_jurnal_nilai
+      isLoading.value = false
+      isCertificate.value = true
+    }
+  } catch(error) {
     isLoading.value = false
+    isCertificate.value = false
   }
 }
 
-// Mengambil status pemetaan dan data IDUKA siswa dari store.
 async function getIdukaByPeserta() {
+  isLoadingMetaPemetaan.value = true
+  client.autoCancellation(false)
   try {
-    const [flags, mapping] = await Promise.all([
-      grade.fetchMappingFlags(siswaId),
-      reference.fetchStudentMapping(siswaId),
-    ])
+    let res = await client.collection('pemetaan').getFirstListItem(`siswa='${siswa_id}'`, {
+      expand: `siswa`
+    })
+    if(res) {
+      meta_pemetaan.value = res
 
-    hasMappingIduka.value = flags.hasMappingIduka
-    hasMappingTeacher.value = flags.hasMappingTeacher
-    metaPemetaan.value = mapping.items[0] ?? null
-  } catch (error) {
-    metaPemetaan.value = null
+      // jika sudah pemetaan peserta ke IDUKA maka hasMappingIduka harus true agar bisa serahkan nilai
+      hasMappingIduka.value = true
+      isLoadingMetaPemetaan.value = false
+
+      let res_pemetaan_pembimbing = await client.collection('pemetaan_pembimbing').getFirstListItem(`pembimbing="${res.expand?.siswa.guru_pembimbing}"`)
+      if(res_pemetaan_pembimbing) {
+        // jika sudah pemetaan peserta ke guru maka hasMappingTeacher harus true agar bisa serahkan nilai
+        hasMappingTeacher.value = true
+      }
+    }
+  } catch(err) {
+    isError.value = true
+    isLoadingMetaPemetaan.value = false
+    meta_pemetaan.value = ""
     hasMappingIduka.value = false
     hasMappingTeacher.value = false
   }
@@ -277,8 +276,8 @@ async function getIdukaByPeserta() {
 
 function compressFile(e) {
   isErrorCompressOrExt.value = false
-  const file = e.target.files[0]
-  if (!file) return
+  let file = e.target.files[0]
+  if(!file) return;
   new Compressor(file, {
     quality: 0.6,
     success(result) {
@@ -292,8 +291,8 @@ function compressFile(e) {
 }
 
 function compressFileLogo(e) {
-  const file = e.target.files[0]
-  if (!file) return
+  let file = e.target.files[0]
+  if(!file) return
   new Compressor(file, {
     quality: 0.6,
     success(result) {
@@ -308,5 +307,12 @@ function compressFileLogo(e) {
 onMounted(() => {
   getNilai()
   getIdukaByPeserta()
+  client.autoCancellation(false)
+  client.collection('nilai').subscribe('*', function(e) {
+    // getNilai params:
+    // - isLoading nilai default na true
+    // - isCert nilai default na false
+    if(e.action == 'update') getNilai(false, true)
+  },{})
 })
 </script>

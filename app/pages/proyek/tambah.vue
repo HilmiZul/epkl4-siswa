@@ -37,70 +37,109 @@
 </template>
 
 <script setup vapor>
-import { onMounted, ref } from 'vue'
 import { navigateTo } from 'nuxt/app'
-import { useAuthStore } from '~/stores/auth'
-import { useProjectStore } from '~/stores/project'
-import { useReferenceStore } from '~/stores/reference'
 
 definePageMeta({ middleware: 'auth' })
 useHead({ title: "Tambah Proyek — e-PKL / SMKN 4 Tasikmalaya." })
-
-const auth = useAuthStore()
-const projectStore = useProjectStore()
-const reference = useReferenceStore()
-const siswaId = auth.user?.siswa ?? ''
-const isSending = ref(false)
-const form = ref({
+let user = usePocketBaseUser()
+let client = usePocketBaseClient()
+let siswa_id = user.user.value.siswa
+let isLoading = ref(true)
+let isSending = ref(false)
+let isSaved = ref(false)
+let isError = ref(false)
+let form = ref({
   judul: '',
   deskripsi: '',
   url: '',
-  program_keahlian: auth.user?.program_keahlian ?? '',
-  siswa: siswaId,
+  program_keahlian: user?.user.value.program_keahlian,
+  siswa: user?.user.value.siswa,
   iduka: '',
   pembimbing: '',
 })
+let isProjectCreated = ref(false)
 
-// Mengambil data pemetaan dan guru pembimbing lalu menyerahkan proyek baru.
+let isLoadingMetaPemetaan = ref(true)
+
+let hasMappingTeacher = ref(false)
+let hasMappingIduka = ref(false)
+
 async function createProject() {
+  isLoading.value = true
   isSending.value = true
+  isError.value = false
+  isSaved.value = false
 
   try {
-    const [mapping, student] = await Promise.all([
-      reference.fetchStudentMapping(siswaId),
-      reference.fetchStudent(siswaId),
-    ])
+    let res_iduka = await client.collection('pemetaan').getFirstListItem(`siswa="${siswa_id}"`, {})
+    let res_siswa = await client.collection('siswa').getOne(siswa_id)
 
-    const firstMapping = mapping.items[0]
+    if(res_iduka && res_siswa) {
+      form.value.iduka = res_iduka.iduka
+      form.value.pembimbing = res_siswa.guru_pembimbing
 
-    await projectStore.createProject({
-      judul: form.value.judul ?? '',
-      deskripsi: form.value.deskripsi ?? '',
-      url: form.value.url ?? '',
-      program_keahlian: form.value.program_keahlian ?? '',
-      siswa: siswaId,
-      iduka: firstMapping?.iduka ?? '',
-      pembimbing: student.guru_pembimbing ?? '',
-    })
+       let response = await client.collection('proyek').create(form.value)
 
-    navigateTo("/proyek")
-  } finally {
+       if(response) {
+         isLoading.value = false
+         isSending.value = false
+         isError.value = false
+         isSaved.value = true
+         navigateTo("/proyek")
+       }
+    }
+  } catch (err) {
+    isError.value = true
+    isSaved.value = false
     isSending.value = false
+    isLoading.value = false
   }
 }
 
-// Mengalihkan ke daftar proyek jika siswa sudah punya proyek.
 async function getProject() {
-  const project = await projectStore.fetchProject(siswaId)
-  if (project) navigateTo('/proyek')
+  isLoading.value = true
+  isProjectCreated.value = false
+
+  try {
+    let res = await client.collection('proyek').getFirstListItem(`siswa='${siswa_id}'`, {
+      expand: `program_keahlian, siswa`
+    })
+
+
+    if(res) {
+      navigateTo('/proyek')
+      isProjectCreated.value = true
+    } else {
+      isProjectCreated.value = false
+    }
+  } catch (err) {
+    isProjectCreated.value = false
+  }
 }
 
-// Memeriksa kelengkapan pemetaan sebelum menampilkan form proyek.
 async function getPemetaanByPeserta() {
+  isLoadingMetaPemetaan.value = true
+  client.autoCancellation(false)
   try {
-    const flags = await projectStore.fetchMappingFlags(siswaId)
-    if (!flags.hasMappingIduka || !flags.hasMappingTeacher) navigateTo('/proyek')
-  } catch (error) {
+    let res = await client.collection('pemetaan').getFirstListItem(`siswa='${siswa_id}'`, {
+      expand: `siswa`
+    })
+    if(res) {
+      isLoadingMetaPemetaan.value = false
+
+      // jika sudah pemetaan peserta ke IDUKA maka hasMappingIduka harus true agar bisa serahkan nilai
+      hasMappingIduka.value = true
+      isLoadingMetaPemetaan.value = false
+
+      let res_pemetaan_pembimbing = await client.collection('pemetaan_pembimbing').getFirstListItem(`pembimbing="${res.expand?.siswa.guru_pembimbing}"`)
+      if(res_pemetaan_pembimbing) {
+        // jika sudah pemetaan peserta ke guru maka hasMappingTeacher harus true agar bisa serahkan nilai
+        hasMappingTeacher.value = true
+      }
+    }
+  } catch(err) {
+    isError.value = true
+    isLoadingMetaPemetaan.value = false
     navigateTo('/proyek')
   }
 }
@@ -109,4 +148,7 @@ onMounted(() => {
   getProject()
   getPemetaanByPeserta()
 })
+
+
+
 </script>

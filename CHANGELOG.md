@@ -1,11 +1,5 @@
 # Changelog
 
-## 3.4 (30 November 2026)
-
-- Create state management for better experiences (pakai Pinia)
-- Refactoring components, pages dan composables
-- Bug fixes dan improvement
-
 ## 3.3.6 (27 November 2026)
 
 - Update pita tanda jurnal sesuai dan tidak sesuai:

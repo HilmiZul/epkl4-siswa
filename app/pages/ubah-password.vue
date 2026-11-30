@@ -41,52 +41,49 @@
 </template>
 
 <script setup vapor>
-import { ref } from 'vue'
-import { useAuthStore } from '~/stores/auth'
-
 definePageMeta({ middleware: 'auth' })
 useHead({ title: 'Ubah Password — e-PKL / SMKN 4 Tasikmalaya'})
-
-const auth = useAuthStore()
-const isSaved = ref(false)
-const isSending = ref(false)
-const isError = ref(false)
-const isErrorOldPass = ref(false)
-const form = ref({
+let user = usePocketBaseUser()
+let client = usePocketBaseClient()
+let isSaved = ref(false)
+let isSending = ref(false)
+let isLoading = ref(true)
+let isError = ref(false)
+let isErrorOldPass = ref(false)
+let form = ref({
   password: '',
   passwordConfirm: '',
   oldPassword: '',
 })
-const isShowPassword = ref(false)
+let isShowPassword = ref(false)
 
-// Menyimpan password baru jika konfirmasi password sama.
 async function ubahPassword() {
   isSending.value = true
   isSaved.value = false
   isError.value = false
   isErrorOldPass.value = false
-
-  try {
-    if (form.value.password !== form.value.passwordConfirm) {
-      isError.value = true
-      return
+  if(form.value.password == form.value.passwordConfirm) {
+    try {
+      let data = await client.collection('student_users').update(user.user.value.id, form.value)
+      if(data) {
+        isSending.value = false
+        isSaved.value = true
+        isError.value = false
+      }
+    } catch {
+      isSending.value = false
+      isSaved.value = false
+      isErrorOldPass.value = true
     }
-
-    await auth.changePassword(
-      form.value.oldPassword,
-      form.value.password,
-      form.value.passwordConfirm,
-    )
-    isSaved.value = true
-  } catch (error) {
-    isErrorOldPass.value = true
-  } finally {
+  } else {
     isSending.value = false
+    isSaved.value = false
+    isError.value = true
   }
 }
 
-// Menampilkan atau menyembunyikan input password.
 function showHidePassword() {
-  isShowPassword.value = !isShowPassword.value
+  if(isShowPassword.value) isShowPassword.value = false
+  else isShowPassword.value = true
 }
 </script>

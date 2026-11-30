@@ -14,7 +14,7 @@
           <div v-if="isOpenEmojis" class="mood-item shadow-lg">
             <div class="smallest p-2">Apa mood-mu hari ini?</div>
             <ul v-for="(emoji, i) in emojis" :key="i">
-              <li @click.stop="handleMood(emoji)" class="hand-cursor">{{ emoji.emoji }}</li>
+              <li @click="handleMood(emoji)" class="hand-cursor">{{ emoji.emoji }}</li>
             </ul>
           </div>
         </span>
@@ -82,10 +82,11 @@
               <div class="col-md-3">
                 <div class="mb-3">
                   <div class="text-muted" data-bs-toggle="modal" data-bs-target="#pic-iduka">PIC IDUKA <i class="bi bi-info-circle"></i></div>
-                  <span v-if="emptyPemetaan || iduka?.totalItems < 1">Belum pemetaan</span>
+                  <span v-if="emptyPemetaan">Belum pemetaan</span>
+                  <span v-if="iduka?.totalItems < 0" class="fw-bold text-grey">Belum pemetaan</span>
                   <span v-else>
                     <span v-if="iduka?.items[0].expand.iduka?.pembimbing_sekolah == '' || iduka?.items[0].expand.iduka?.pembimbing_sekolah == '-'">Belum pemetaan</span>
-                    <span v-else class="fw-bold text-grey">{{ iduka?.items[0].expand.iduka?.expand?.pembimbing_sekolah?.nama }}</span>
+                    <span v-else class="fw-bold text-grey">{{ iduka?.items[0].expand.iduka?.expand.pembimbing_sekolah.nama }}</span>
                   </span>
                 </div>
               </div>
@@ -196,36 +197,25 @@
 </template>
 
 <script setup vapor>
-import { computed, onMounted, ref } from 'vue'
-import { storeToRefs } from 'pinia'
-import { useAuthStore } from '~/stores/auth'
-import { useDashboardStore } from '~/stores/dashboard'
-import { useJournalStore } from '~/stores/journal'
-
 definePageMeta({ middleware: 'auth' })
 useHead({ title: "Overview — e-PKL / SMKN 4 Tasikmalaya." })
-
-const auth = useAuthStore()
-const dashboard = useDashboardStore()
-const journal = useJournalStore()
-
-const { student: peserta, peers: pemetaan, currentMood } = storeToRefs(dashboard)
-const { draftCount, unreadCommentCount, hasPostedToday, stats } = storeToRefs(journal)
-
-const iduka = computed(() => (dashboard.mapping?.items.length ? dashboard.mapping : undefined))
-const emptyPemetaan = computed(() => !dashboard.hasMapping)
-const countJournal = computed(() => stats.value.total)
-const countJournalNotValid = computed(() => stats.value.notValid)
-const prosentaseAktivitasJurnal = computed(() => stats.value.percentage)
-const descAktivitasJurnal = computed(() => stats.value.description)
-const countDraftJournal = draftCount
-const countUnreadJournalComment = unreadCommentCount
-const havePostJournalToday = hasPostedToday
-
-const isLoading = ref(true)
-const isLoadingJournaToday = ref(true)
-const isOpenEmojis = ref(false)
-const emojis = ref([
+let user = usePocketBaseUser()
+let client = usePocketBaseClient()
+let prokel = user.user.value.program_keahlian
+let isLoading = ref(true)
+let isLoadingJournaToday = ref(true)
+let countJournal = ref(0)
+let countJournalNotValid = ref(0)
+let countJournalSesuaiElemen = ref(0)
+let countJournalTidakSesuaiElemen = ref(0)
+let prosentaseAktivitasJurnal = ref(0)
+let descAktivitasJurnal = ref('')
+let pemetaan = ref([])
+let iduka = ref()
+let peserta = ref()
+let emptyPemetaan = ref(false)
+let isOpenEmojis = ref(false)
+let emojis = ref([
   {
     "name": "good", 
     "emoji": "😊"
@@ -247,40 +237,170 @@ const emojis = ref([
     "emoji": "🔥"
   }
 ])
+let currentMood = ref('')
+let today = useServerDay()
+let havePostJournalToday = ref(false)
+let countDraftJournal = ref(0)
+let countUnreadJournalComment = ref(0)
+let isLoadingJournalSesuaiTidakSesuai = ref(true)
 
-// Mengambil seluruh data yang dibutuhkan halaman Home dari store.
-async function loadDashboard() {
-  isLoading.value = true
-  isLoadingJournaToday.value = true
-
-  try {
-    const user = auth.hydrate()
-
-    if (!user?.id || !user?.siswa) return
-
-    await Promise.all([
-      dashboard.fetchDashboard(user.id, user.siswa),
-      journal.fetchJournalCounts(),
-      journal.fetchDraftCount(),
-      journal.fetchUnreadCommentCount(),
-      journal.fetchStats(),
-      journal.fetchTodayStatus(),
-    ])
-  } finally {
+async function getCountJournal(loading=true) {
+  isLoading.value = loading
+  client.autoCancellation(false)
+  let res_journal = await client.collection('jurnal').getFullList({
+    filter: "siswa='"+user.user.value.id+"'",
+    fields: "id",
+  })
+  let res_journal2 = await client.collection('jurnal').getFullList({
+    filter: `siswa="${user.user.value.id}" && isValid=false`,
+    fields: `id`
+  })
+  if(res_journal && res_journal2) {
     isLoading.value = false
+    countJournal.value = res_journal.length
+    countJournalNotValid.value = res_journal2.length
+  }
+}
+
+async function getCountJournalSesuaiTidakSesuai(loading=true) {
+  isLoadingJournalSesuaiTidakSesuai.value = loading
+  let res_sesuai = await client.collection('jurnal').getList(1,1, {
+    filter: `siswa="${user.user.value.id}" && elemen.elemen!="Lain-lain" && isValid=true && isDraft=false`
+  })
+  let res_tidak_sesuai = await client.collection('jurnal').getList(1,1, {
+    filter: `siswa="${user.user.value.id}" && elemen.elemen="Lain-lain" && isValid=true && isDraft=false`
+  })
+  let res_jurnal = await client.collection('jurnal').getList(1,1, {
+    filter: `siswa="${user.user.value.id}" && isValid=true && isDraft=false`
+  })
+
+  if(res_sesuai && res_tidak_sesuai && res_jurnal) {
+    isLoadingJournalSesuaiTidakSesuai.value = false
+    countJournalSesuaiElemen.value = res_sesuai.totalItems
+    countJournalTidakSesuaiElemen.value = res_tidak_sesuai.totalItems
+    
+    prosentaseAktivitasJurnal.value = Math.round((res_sesuai.totalItems / res_jurnal.totalItems) * 100 || 0)
+
+    if(prosentaseAktivitasJurnal.value >= 95) descAktivitasJurnal.value = "Aktivitasmu Sangat Sesuai"
+    else if(prosentaseAktivitasJurnal.value > 89) descAktivitasJurnal.value = "Aktivitasmu Sesuai"
+    else if(prosentaseAktivitasJurnal.value > 79) descAktivitasJurnal.value = "Aktivitasmu Cukup Sesuai"
+    else descAktivitasJurnal.value = "Aktivitasmu Kurang Sesuai"
+  }
+}
+
+async function getInfo(loading=true) {
+  isLoading.value = loading
+  client.autoCancellation(false)
+  let res_siswa = await client.collection('siswa').getOne(user.user.value.siswa, {
+    expand: "program_keahlian, guru_pembimbing"
+  })
+
+  let res_iduka = await client.collection('pemetaan').getList(1,1, {
+    filter: "siswa='"+user.user.value.siswa+"'",
+    expand: "iduka, iduka.pembimbing_sekolah, program_keahlian, siswa"
+  })
+
+  if(res_iduka && res_siswa) {
+    peserta.value = res_siswa
+    if(res_iduka.items.length > 0) {
+      let res_pemetaan = await client.collection('pemetaan').getFullList({
+        filter: "iduka='"+res_iduka?.items[0].iduka+"' && siswa!='"+user.user.value.siswa+"'",
+        expand: "iduka, siswa"
+      })
+      if(res_pemetaan) {
+        isLoading.value = false
+        iduka.value = res_iduka
+        pemetaan.value = res_pemetaan
+        // console.log(res_pemetaan)
+        // console.log(user.user.value.siswa)
+      }
+    } else {
+      emptyPemetaan.value = true
+    }
+  }
+}
+
+async function isTodayPostJournal() {
+  try {
+    isLoadingJournaToday.value = true
+    let response = await client.collection('jurnal').getFirstListItem(`siswa="${user.user.value.id}"`, {
+      sort: "-created"
+    })
+    if(response) {
+      let res = response
+      const date = new Date(res.created)
+      const options = {
+        dateStyle: "long"
+      }
+      res.created = new Intl.DateTimeFormat('id-ID', options).format(date)
+      if(res.created == today) havePostJournalToday.value = true
+      isLoadingJournaToday.value = false
+    }
+  } catch(error) {
     isLoadingJournaToday.value = false
   }
 }
 
-// Menyimpan mood yang dipilih lalu menutup daftar pilihan mood.
 async function handleMood(emoji) {
-  isOpenEmojis.value = false
-
-  const studentId = auth.user?.siswa
-  if (studentId) await dashboard.setMood(studentId, emoji)
+  currentMood.value = emoji
+  isOpenEmojis.value ? false : true
+  let res = await client.collection('siswa').update(user.user.value.siswa, {
+    "currentMood": currentMood.value
+  })
 }
 
-onMounted(() => loadDashboard())
+async function getCurrentMood() {
+  let res = await client.collection('siswa').getOne(user.user.value.siswa, {})
+  if(res) {
+    currentMood.value = res.currentMood
+  }
+}
+
+async function getCountDraftJournal() {
+  let res = await client.collection('jurnal').getFullList({
+    filter: `siswa="${user.user.value.id}" && isDraft=true`
+  })
+  if(res) {
+    countDraftJournal.value = res.length
+  }
+}
+
+async function getCountUnreadJournalComment() {
+  let res = await client.collection('jurnal_komentar').getList(1,1, {
+    filter: `idJurnal.siswa.id="${user.user.value.id}" && isOpen=false`
+  })
+  if(res) {
+    countUnreadJournalComment.value = res.totalItems
+  }
+}
+
+onMounted(() => {
+  getCountJournal()
+  getInfo()
+  getCurrentMood()
+  isTodayPostJournal()
+  getCountDraftJournal()
+  getCountUnreadJournalComment()
+  getCountJournalSesuaiTidakSesuai()
+  client.autoCancellation(false)
+  client.collection('pemetaan').subscribe('*', function(e){
+    if(e.action == 'create' || e.action == 'update') getInfo(false)
+  }, {})
+  client.collection('jurnal').subscribe('*', function(e){
+    if(e.action == 'create' || e.action == 'update') {
+      getCountJournal()
+      isTodayPostJournal()
+      getCountDraftJournal()
+      getCountJournalSesuaiTidakSesuai(false)
+    } 
+  }, {})
+  client.collection('siswa').subscribe('*', function(e) {
+    if(e.action == 'update') getCurrentMood()
+  }, {})
+  client.collection('jurnal_komentar').subscribe('*', function(e){
+    if(e.action == 'create' || e.action == 'update') getCountUnreadJournalComment()
+  },{})
+})
 </script>
 
 <style scoped>

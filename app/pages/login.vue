@@ -27,32 +27,31 @@
 </template>
 
 <script setup vapor>
-import { ref } from 'vue'
-import { useAuthStore } from '~/stores/auth'
-import { resetAllStores } from '~/utils/resetStores'
-
 definePageMeta({
   layout: 'login',
   middleware: 'check-auth'
 })
 useHead({ title: "Login — e-PKL / SMKN 4 Tasikmalaya." })
 
-const auth = useAuthStore()
-const username = ref('')
-const password = ref('')
-const isError = ref(false)
-const sending = ref(false)
+let client = usePocketBaseClient()
+let username = ref('')
+let password = ref('')
+let isError = ref(false)
+let sending = ref(false)
 
-// Menangani proses login dan navigasi ke halaman utama.
 async function handleLogin() {
   isError.value = false
   sending.value = true
-
   try {
-    resetAllStores()
-    await auth.login(username.value, password.value)
-    sending.value = false
-    navigateTo('/')
+    client.autoCancellation(false)
+    let authData = await client.collection('student_users').authWithPassword(
+      username.value,
+      password.value
+    )
+    if(authData) {
+      sending.value = false
+      navigateTo('/')
+    }
   } catch (error) {
     isError.value = true
     sending.value = false
