@@ -1,4 +1,5 @@
 // Nilai TTL cache dalam milidetik.
+// ini adalaha lama masa berlaku cache dalam memory
 export const CACHE_TTL = {
   elements: 30 * 60 * 1000,
   reference: 5 * 60 * 1000,
