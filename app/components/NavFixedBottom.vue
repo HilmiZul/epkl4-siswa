@@ -51,11 +51,16 @@
 
 
 <script setup vapor>
+import { onUnmounted } from 'vue';
+
 let activeClass = ref('list-group-item-active')
 let client = usePocketBaseClient()
 let user = usePocketBaseUser()
 let countUnreadJournalComment = ref(0)
 let countDraft = ref(0)
+
+let unsubsRealtimeJurnal = null
+let unsubsRealtimeJurnalKomentar = null
 
 async function getCountUnreadJournalComment() {
   let res = await client.collection('jurnal_komentar').getList(1,1, {
@@ -78,12 +83,17 @@ async function getCountDraft() {
 onMounted(() => {
   getCountDraft()
   getCountUnreadJournalComment()
-  client.collection('jurnal_komentar').subscribe('*', function(e){
+  unsubsRealtimeJurnalKomentar = client.collection('jurnal_komentar').subscribe('*', function(e){
     if(e.action == 'create' || e.action == 'update') getCountUnreadJournalComment()
   },{})
-  client.collection('jurnal').subscribe('*', function(e){
+  unsubsRealtimeJurnal = client.collection('jurnal').subscribe('*', function(e){
     if(e.action == 'create' || e.action == 'update') getCountDraft()
   },{})
+})
+
+onUnmounted(() => {
+  if(unsubsRealtimeJurnal) client.collection('jurnal').unsubscribe('*')
+  if(unsubsRealtimeJurnalKomentar) client.collection('jurnal_komentar').unsubscribe('*')
 })
 </script>
 

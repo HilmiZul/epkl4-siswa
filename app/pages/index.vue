@@ -197,6 +197,8 @@
 </template>
 
 <script setup vapor>
+import { onUnmounted } from 'vue';
+
 definePageMeta({ middleware: 'auth' })
 useHead({ title: "Overview — e-PKL / SMKN 4 Tasikmalaya." })
 let user = usePocketBaseUser()
@@ -243,6 +245,11 @@ let havePostJournalToday = ref(false)
 let countDraftJournal = ref(0)
 let countUnreadJournalComment = ref(0)
 let isLoadingJournalSesuaiTidakSesuai = ref(true)
+
+let unsubsRealtimeJurnal = null
+let unsubsRealtimeJurnalKomentar = null
+let unsubsRealtimePemetaan = null
+let unsubsRealtimeSiswa = null
 
 async function getCountJournal(loading=true) {
   isLoading.value = loading
@@ -383,10 +390,10 @@ onMounted(() => {
   getCountUnreadJournalComment()
   getCountJournalSesuaiTidakSesuai()
   client.autoCancellation(false)
-  client.collection('pemetaan').subscribe('*', function(e){
+  unsubsRealtimePemetaan = client.collection('pemetaan').subscribe('*', function(e){
     if(e.action == 'create' || e.action == 'update') getInfo(false)
   }, {})
-  client.collection('jurnal').subscribe('*', function(e){
+  unsubsRealtimeJurnal = client.collection('jurnal').subscribe('*', function(e){
     if(e.action == 'create' || e.action == 'update') {
       getCountJournal()
       isTodayPostJournal()
@@ -394,12 +401,19 @@ onMounted(() => {
       getCountJournalSesuaiTidakSesuai(false)
     } 
   }, {})
-  client.collection('siswa').subscribe('*', function(e) {
+  unsubsRealtimeSiswa = client.collection('siswa').subscribe('*', function(e) {
     if(e.action == 'update') getCurrentMood()
   }, {})
-  client.collection('jurnal_komentar').subscribe('*', function(e){
+  unsubsRealtimeJurnalKomentar = client.collection('jurnal_komentar').subscribe('*', function(e){
     if(e.action == 'create' || e.action == 'update') getCountUnreadJournalComment()
   },{})
+})
+
+onUnmounted(() => {
+  if(unsubsRealtimeSiswa) client.collection('siswa').unsubscribe('*')
+  if(unsubsRealtimePemetaan) client.collection('siswa').unsubscribe('*')
+  if(unsubsRealtimeJurnal) client.collection('siswa').unsubscribe('*')
+  if(unsubsRealtimeJurnalKomentar) client.collection('siswa').unsubscribe('*')
 })
 </script>
 

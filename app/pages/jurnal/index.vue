@@ -201,6 +201,7 @@
 
 <script setup vapor>
 import Compressor from 'compressorjs'
+import { onUnmounted } from 'vue';
 
 definePageMeta({ middleware: 'auth' })
 useHead({ title: "Jurnal — e-PKL / SMKN 4 Tasikmalaya." })
@@ -249,6 +250,8 @@ let isLoadingKomentar = ref(true)
 let pratinjauKomentar = ref()
 let opsiFilterElemen = ref('')
 let siswa = ref()
+
+let unsubsRealtime = null
 
 async function isTodayPostJournal() {
   try {
@@ -489,13 +492,17 @@ onMounted(() => {
   getPesertaByIdUser()
   getCountDraftJournal()
   client.autoCancellation(false)
-  client.collection('jurnal').subscribe('*', function (e) {
+  unsubsRealtime = client.collection('jurnal').subscribe('*', function (e) {
     if (e.action == 'create' || e.action == 'update') {
       getJournals(false)
       isTodayPostJournal()
       getCountDraftJournal()
     }
   }, {})
+})
+
+onUnmounted(() => {
+  if(unsubsRealtime) client.collection('jurnal').unsubscribe('*')
 })
 </script>
 

@@ -168,6 +168,7 @@
 
 <script setup vapor>
 import Compressor from 'compressorjs'
+import { onUnmounted } from 'vue';
 definePageMeta({ middleware: 'auth' })
 useHead({ title: "Nilai — e-PKL / SMKN 4 Tasikmalaya." })
 let user = usePocketBaseUser()
@@ -204,6 +205,8 @@ let form = ref({
 
 let hasMappingIduka = ref(false)
 let hasMappingTeacher = ref(false)
+
+let unsubsRealtimeNilai = null
 
 async function updateNilai() {
   form.value.iduka = meta_pemetaan.value.iduka
@@ -308,11 +311,15 @@ onMounted(() => {
   getNilai()
   getIdukaByPeserta()
   client.autoCancellation(false)
-  client.collection('nilai').subscribe('*', function(e) {
+  unsubsRealtimeNilai = client.collection('nilai').subscribe('*', function(e) {
     // getNilai params:
     // - isLoading nilai default na true
     // - isCert nilai default na false
     if(e.action == 'update') getNilai(false, true)
   },{})
+})
+
+onUnmounted(() => {
+  if(unsubsRealtimeNilai) client.collection('nilai').unsubscribe('*')
 })
 </script>
