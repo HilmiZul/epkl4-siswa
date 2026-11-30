@@ -33,24 +33,27 @@
 </template>
 
 <script setup vapor>
+import { onMounted, ref } from 'vue'
+import { usePocketBaseUser } from '~/composables/pocketBaseUser'
+import { useReferenceStore } from '~/stores/reference'
+
 definePageMeta({ middleware: 'auth' })
 useHead({ title: "Elemen — e-PKL / SMKN 4 Tasikmalaya." })
-let user = usePocketBaseUser()
-let client = usePocketBaseClient()
-let prokel = user.user.value.program_keahlian
-let isLoading = ref(true)
-let elements = ref([])
 
+const user = usePocketBaseUser()
+const reference = useReferenceStore()
+const prokel = user.user.value.program_keahlian
+const isLoading = ref(true)
+const elements = ref([])
+
+// Mengambil elemen CP dari cache store referensi.
 async function getElemenCp() {
   isLoading.value = true
-  client.autoCancellation(false)
-  let res = await client.collection('elemen_cp').getFullList({
-    filter: "program_keahlian='"+prokel+"'",
-    sort: 'created'
-  })
-  if(res) {
+
+  try {
+    elements.value = await reference.fetchElements(prokel)
+  } finally {
     isLoading.value = false
-    elements.value = res
   }
 }
 

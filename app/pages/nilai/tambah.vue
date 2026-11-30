@@ -79,25 +79,28 @@
 </template>
 
 <script setup vapor>
+import { onMounted, ref } from 'vue'
 import Compressor from 'compressorjs'
+import { useAuthStore } from '~/stores/auth'
+import { useGradeStore } from '~/stores/grade'
+import { useReferenceStore } from '~/stores/reference'
+
 definePageMeta({ middleware: 'auth' })
 useHead({ title: "Buat Nilai — e-PKL / SMKN 4 Tasikmalaya." })
-let user = usePocketBaseUser()
-let client = usePocketBaseClient()
-let isLoading = ref(false)
-let isCertificate = ref(false)
-let isSending = ref(false)
-let isSaved = ref(false)
-let isError = ref(false)
-let isLoadingMetaPemetaan = ref(true)
-let prokel = user.user.value.program_keahlian
-let siswa_id = user.user.value.siswa
-let meta_pemetaan = ref()
 
-// pembimbing_id akan nyimpen nilai id pembimbing dari collection `siswa`
-let pembimbing_id = ref()
+const auth = useAuthStore()
+const grade = useGradeStore()
+const reference = useReferenceStore()
 
-let form = ref({
+const isSending = ref(false)
+const isSaved = ref(false)
+const isLoadingMetaPemetaan = ref(true)
+const prokel = auth.user?.program_keahlian
+const siswaId = auth.user?.siswa ?? ''
+const metaPemetaan = ref(null)
+const pembimbingId = ref('')
+
+const form = ref({
   "nilai_elemen1": 0,
   "nilai_elemen2": 0,
   "nilai_elemen3": 0,
@@ -116,33 +119,45 @@ let form = ref({
   "pembimbing": ""
 })
 
-let hasMappingTeacher = ref(false)
-let hasMappingIduka = ref(false)
+// Membentuk payload nilai hanya dari field yang boleh dikirim ke PocketBase.
+function buildGradePayload() {
+  return {
+    nilai_elemen1: Number(form.value.nilai_elemen1) || 0,
+    nilai_elemen2: Number(form.value.nilai_elemen2) || 0,
+    nilai_elemen3: Number(form.value.nilai_elemen3) || 0,
+    nilai_elemen4: Number(form.value.nilai_elemen4) || 0,
+    foto_jurnal_nilai: form.value.foto_jurnal_nilai ?? '',
+    iduka: metaPemetaan.value?.iduka ?? '',
+    siswa: siswaId,
+    program_keahlian: form.value.program_keahlian ?? '',
+    pj_penandatangan: form.value.pj_penandatangan ?? '',
+    logo: form.value.logo ?? '',
+    isEntrust: Boolean(form.value.isEntrust),
+    isValid: false,
+    nama_pj_penandatangan: form.value.nama_pj_penandatangan ?? '',
+    nomor_sertifikat: form.value.nomor_sertifikat ?? '',
+    nomor_pegawai: form.value.nomor_pegawai ?? '',
+    pembimbing: pembimbingId.value || form.value.pembimbing || '',
+  }
+}
 
+// Menyerahkan nilai baru melalui store lalu kembali ke daftar nilai.
 async function buatBaru() {
-  form.value.iduka = meta_pemetaan.value.iduka
-  form.value.siswa = siswa_id
-  form.value.pembimbing = pembimbing_id.value
-
   isSending.value = true
   isSaved.value = false
+
   try {
-    let res = await client.collection('nilai').create(form.value)
-    if(res) {
-      isSending.value = false
-      isSaved.value = true
-      navigateTo('/nilai')
-    }
-  } catch(err) {
+    await grade.createGrade(buildGradePayload())
+    isSaved.value = true
+    navigateTo('/nilai')
+  } finally {
     isSending.value = false
-    isSaved.value = false
-    isError.value = true
   }
 }
 
 function compressFile(e) {
-  let file = e.target.files[0]
-  if(!file) return;
+  const file = e.target.files[0]
+  if (!file) return
   new Compressor(file, {
     quality: 0.6,
     success(result) {
@@ -155,8 +170,8 @@ function compressFile(e) {
 }
 
 function compressFileLogo(e) {
-  let file = e.target.files[0]
-  if(!file) return
+  const file = e.target.files[0]
+  if (!file) return
   new Compressor(file, {
     quality: 0.6,
     success(result) {
@@ -168,56 +183,39 @@ function compressFileLogo(e) {
   })
 }
 
+// Mengambil status pemetaan IDUKA dan guru pembimbing dari store.
 async function getIdukaByPeserta() {
   isLoadingMetaPemetaan.value = true
-  client.autoCancellation(false)
+
   try {
-    let res = await client.collection('pemetaan').getFirstListItem(`siswa='${siswa_id}'`, {
-      expand: 'siswa'
-    })
-    if(res) {
-      meta_pemetaan.value = res
+    const [flags, mapping] = await Promise.all([
+      grade.fetchMappingFlags(siswaId),
+      reference.fetchStudentMapping(siswaId),
+    ])
 
-      // jika sudah pemetaan peserta ke IDUKA maka hasMappingIduka harus true agar bisa serahkan nilai
-      hasMappingIduka.value = true
-      isLoadingMetaPemetaan.value = false
-
-      let res_pemetaan_pembimbing = await client.collection('pemetaan_pembimbing').getFirstListItem(`pembimbing="${res.expand?.siswa.guru_pembimbing}"`)
-      if(res_pemetaan_pembimbing) {
-        // jika sudah pemetaan peserta ke guru maka hasMappingTeacher harus true agar bisa serahkan nilai
-        hasMappingTeacher.value = true
-      }
+    if (!flags.hasMappingIduka || !flags.hasMappingTeacher) {
+      navigateTo('/nilai')
+      return
     }
-  } catch(err) {
+
+    metaPemetaan.value = mapping.items[0] ?? null
+  } catch (error) {
     navigateTo('/nilai')
+  } finally {
     isLoadingMetaPemetaan.value = false
   }
 }
 
+// Mengalihkan ke daftar nilai jika siswa sudah pernah menyerahkan nilai.
 async function getNilai() {
-  isLoading.value = true
-  isCertificate.value = false
-  try {
-    client.autoCancellation(false)
-    let res = await client.collection('nilai').getFirstListItem(`siswa='${siswa_id}'`)
-    if(res) {
-      // jika nilai sudah diajuin, redir ke halaman nilai
-      navigateTo('/nilai')
-      isLoading.value = false
-      isCertificate.value = true
-    }
-  } catch(error) {
-    isLoading.value = false
-    isCertificate.value = false
-  }
+  const certificate = await grade.fetchCertificate(siswaId)
+  if (certificate) navigateTo('/nilai')
 }
 
+// Mengambil guru pembimbing siswa dari store referensi.
 async function getSiswa() {
-  let res_siswa = await client.collection('siswa').getOne(user.user.value.siswa)
-
-  if(res_siswa) {
-    pembimbing_id.value = res_siswa.guru_pembimbing
-  }
+  const student = await reference.fetchStudent(siswaId)
+  pembimbingId.value = student.guru_pembimbing ?? ''
 }
 
 onMounted(() => {

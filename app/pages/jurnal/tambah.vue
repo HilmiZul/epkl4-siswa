@@ -47,28 +47,36 @@
 
 
 <script setup vapor>
+import { onMounted, ref } from 'vue'
 import Compressor from 'compressorjs'
 import { navigateTo } from 'nuxt/app'
+import { useAuthStore } from '~/stores/auth'
+import { useJournalStore } from '~/stores/journal'
+import { useReferenceStore } from '~/stores/reference'
 
 definePageMeta({ middleware: 'auth' })
 useHead({ title: "Jurnal — e-PKL / SMKN 4 Tasikmalaya." })
 
-let { isMobile } = useDevice()
-if(!isMobile) navigateTo('/jurnal')
+const { isMobile } = useDevice()
+if (!isMobile) navigateTo('/jurnal')
 
-let user = usePocketBaseUser()
-let client = usePocketBaseClient()
-let prokel = user.user.value.program_keahlian
-let isLoading = ref(true)
-let isPosting = ref(false)
-let isSaved = ref(false)
-let elements = ref([])
-let pemetaan = ref([])
+const auth = useAuthStore()
+const journal = useJournalStore()
+const reference = useReferenceStore()
 
-let form = ref({
+const prokel = auth.user?.program_keahlian
+const isLoading = ref(true)
+const isPosting = ref(false)
+const isSaved = ref(false)
+const elements = ref([])
+const pemetaan = ref([])
+const currStudent = ref('')
+const currIduka = ref('')
+
+const form = ref({
   "deskripsi": "",
   "elemen": "",
-  "siswa": user.user.value.id,
+  "siswa": auth.user?.id ?? '',
   "pembimbing": "",
   "iduka": "",
   "program_keahlian": prokel,
@@ -76,46 +84,55 @@ let form = ref({
   "isDraft": false
 })
 
-let formEdit = ref({
+const formEdit = ref({
+  "id": "",
   "deskripsi": "",
   "elemen": "",
-  "siswa": user.user.value.id,
+  "siswa": auth.user?.id ?? '',
   "pembimbing": "",
   "iduka": "",
   "program_keahlian": prokel,
   "foto": "",
 })
 
-let havePostJournalToday = ref(false)
-let today = useServerDay()
-let currStudent = ref('')
-let currIduka = ref('')
-
+// Membentuk payload jurnal hanya dari field yang boleh dikirim ke PocketBase.
+function buildJournalPayload(source) {
+  return {
+    deskripsi: source.deskripsi ?? '',
+    elemen: source.elemen ?? '',
+    siswa: source.siswa ?? '',
+    pembimbing: source.pembimbing ?? '',
+    iduka: source.iduka ?? '',
+    program_keahlian: source.program_keahlian ?? '',
+    foto: source.foto ?? '',
+    isDraft: Boolean(source.isDraft),
+  }
+}
 
 // fungsi ini nerima 2 params
 // isDraft untuk menyimpan draft dengan type bool
 // isUpdate untuk membedakan antara Buat Baru atau Update yang berasal dari Edit Jurnal
 // secara default isUpdate bernilai False, ini disesuein sama nama func-nya.
 async function buatJurnalBaru(isDraft, isUpdate=false) {
-  // console.log(form.value)
   isPosting.value = true
   isSaved.value = false
-  client.autoCancellation(false)
-  let response;
-  if(isUpdate) {
-    formEdit.value.isDraft = isDraft
-    response = await client.collection('jurnal').update(formEdit.value.id, formEdit.value)
-  } else {
-    form.value.isDraft = isDraft
-    response = await client.collection('jurnal').create(form.value)
-  }
-  if (response) {
-    isPosting.value = false
+
+  try {
+    if (isUpdate) {
+      formEdit.value.isDraft = isDraft
+      await journal.updateJournal(formEdit.value.id, buildJournalPayload(formEdit.value))
+    } else {
+      form.value.isDraft = isDraft
+      await journal.createJournal(buildJournalPayload(form.value))
+    }
+
     isSaved.value = true
     form.value.elemen = ""
     form.value.deskripsi = ""
     form.value.foto = ""
     navigateTo('/jurnal')
+  } finally {
+    isPosting.value = false
   }
 }
 
@@ -142,9 +159,6 @@ function compressFile(e) {
       context.fillText(tanggal, canvas.width / 2, canvas.height / 2 + 190)
     },
     success(result) {
-      // jika nilai isUpdate, maka file berasa dari Edit Jurnal / Draft
-      //if(formEdit.value.isUpdate) formEdit.value.foto = result
-      //else form.value.foto = result
       form.value.foto = result
       formEdit.value.foto = result
     },
@@ -154,77 +168,46 @@ function compressFile(e) {
   })
 }
 
+// Mengambil elemen CP dan konteks pemetaan dari store referensi.
 async function getElemenCp() {
   isLoading.value = true
-  client.autoCancellation(false)
-  let res_elemen = await client.collection('elemen_cp').getFullList({
-    filter: "program_keahlian='" + prokel + "'",
-    sort: 'created'
-  })
-  let res_user = await client.collection('student_users').getOne(user.user.value.id, {
-    expand: "siswa"
-  })
 
-  if (res_elemen && res_user) {
-    elements.value = res_elemen
-    let res_pemetaan = await client.collection('pemetaan').getFullList({
-      filter: "siswa='" + res_user.siswa + "'",
-      expand: "iduka, siswa"
-    })
+  try {
+    const user = auth.hydrate()
+    if (!user?.id || !user?.siswa) return
 
-    let res_pemetaan_pembimbing = await client.collection('pemetaan_pembimbing').getFullList({
-      filter: `pembimbing="${res_user?.expand?.siswa?.guru_pembimbing}"`
-    })
+    const [elemenData, studentUser, mapping] = await Promise.all([
+      reference.fetchElements(user.program_keahlian),
+      reference.fetchStudentUser(user.id),
+      reference.fetchStudentMapping(user.siswa),
+    ])
 
-    if (res_pemetaan && res_pemetaan_pembimbing) {
-      isLoading.value = false
-      pemetaan.value = res_pemetaan
-      // currIduka: menyimpan nama IDUKA untuk ditempel kedalam watermark foto
-      currIduka.value = res_pemetaan[0]?.expand.iduka.nama
+    elements.value = elemenData
+    pemetaan.value = mapping.items
+    currStudent.value = studentUser.expand?.siswa?.nama ?? ''
+    currIduka.value = mapping.items[0]?.expand?.iduka?.nama ?? ''
 
-      // apabila sudah pemeetaan PKL ke IDUKA, pengisian PIC/Pembim.sekolah ke IDUKA dan pemetaan pembimbing sekolah
-      // maka pembuatan jurnal bisa dilakukan
-      if (res_pemetaan.length > 0 && res_pemetaan[0]?.expand?.iduka?.pembimbing_sekolah && res_pemetaan_pembimbing.length > 0) {
-        form.value.iduka = res_pemetaan[0].iduka
-        form.value.pembimbing = res_user.expand.siswa.guru_pembimbing
-        // form.value.pembimbing = res_pemetaan[0].expand.iduka.pembimbing_sekolah
+    const firstMapping = mapping.items[0]
+    const teacherMapping = await reference.fetchTeacherMapping(
+      studentUser.expand?.siswa?.guru_pembimbing,
+    )
 
-        // console.log(res_pemetaan[0].iduka)
-        // console.log(res_pemetaan[0].expand.iduka.pembimbing_sekolah)
-      }
-
-      // kalau belum pemetaan PKL, pengisian PIC sekolah ke IDUKA dan pembimbing sekolah, 
-      // maka redir ke halaman jurnal
-      else {
-        navigateTo('/jurnal')
-      }
+    // Jurnal hanya bisa dibuat jika pemetaan IDUKA, pembimbing sekolah, dan pemetaan pembimbing sudah lengkap.
+    if (firstMapping?.expand?.iduka?.pembimbing_sekolah && teacherMapping) {
+      form.value.iduka = firstMapping.iduka ?? ''
+      form.value.pembimbing = studentUser.expand?.siswa?.guru_pembimbing ?? ''
+    } else {
+      navigateTo('/jurnal')
     }
+  } finally {
+    isLoading.value = false
   }
 }
 
+// Mengalihkan ke daftar jurnal jika hari ini sudah membuat jurnal.
 async function isTodayPostJournal() {
-  try {
-    client.autoCancellation(false)
-    let response = await client.collection('jurnal')
-      .getFirstListItem("siswa='" + user.user.value.id + "'", {
-        sort: "-created"
-      })
-    if (response) {
-      let res = response
-      const date = new Date(res.created);
-      const options = {
-        dateStyle: "long",
-      }
-      res.created = new Intl.DateTimeFormat('id-ID', options).format(date)
-      // memeriksa jurnal hari ini, jika belum mengirim maka tombol buat jurnal muncul
-      // jika sudah maka tombol buat jurnal akan hilang :D
-      if (res.created == today) {
-        havePostJournalToday.value = true
-        if(havePostJournalToday) navigateTo('/jurnal')
-      }
-    }
-  } catch (error) {
-  }
+  const posted = await journal.fetchTodayStatus()
+  if (posted) navigateTo('/jurnal')
 }
 
 onMounted(() => {

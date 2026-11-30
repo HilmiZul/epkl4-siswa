@@ -60,118 +60,41 @@
 </template>
 
 <script setup vapor>
+import { onMounted, ref } from 'vue'
+import { storeToRefs } from 'pinia'
+import { useMoodStore } from '~/stores/mood'
+
 useHead({ title: "Mood — e-PKL / SMKN 4 Tasikmalaya." })
 definePageMeta({ middleware: 'auth' })
-const client = usePocketBaseClient()
+
+const moodStore = useMoodStore()
+const { moods } = storeToRefs(moodStore)
 const isLoading = ref(true)
-let moods = ref([])
-const tempStudent = ref({})
+const isMovingPage = ref(false)
 
-const reactions = ref([
-  {
-    "name": "semangat",
-    "emoji": "💪🏻"
-  },
-  {
-    "name": "gua juga",
-    "emoji": "✋🏻",
-  },
-  {
-    "name": "love",
-    "emoji": "❤️",
-  },
-  {
-    "name": "fire",
-    "emoji": "🔥",
-  },
-  {
-    "name": "smile",
-    "emoji": "😁",
-  },
-  {
-    "name": "like",
-    "emoji": "👍🏻",
-  },
-])
+// Mengambil daftar mood halaman pertama melalui store.
+async function getAllMood(loading = true) {
+  isLoading.value = loading
 
-let perPage = 40
-let isMovingPage = ref(false)
-
-let isOpenEmojis = ref(false)
-
-
-function setModalEmoji(mood) {
-  tempStudent.value = mood
-  isOpenEmojis.value = true
-}
-
-function formatTanggal(date) {
-}
-
-// TODO: Create table called `student_reaction`
-// add some field: 
-// - toStudent (FK to siswa)
-// - fromStudent (FK to siswa)
-// - currentReaction JSON
-async function getAllMood(loading=true) {
-  isLoading.value = loading 
-
-  let response = await client.collection("siswa").getList(1, perPage, {
-    filter: `currentMood != null && currentMood != ""`,
-    sort: `-updated`
-  })
-
-  if(response) {
-    moods.value = response
+  try {
+    await moodStore.fetchMoods()
+  } finally {
     isLoading.value = false
-
-    for (let i = 0; i < response.items.length; i++) {
-      let d = new Date(response.items[i].updated)
-      let option = {
-        dateStyle: "long",
-        timeStyle: "short"
-      }
-      response.items[i].updated = new Intl.DateTimeFormat("id-ID", option).format(d)
-    }
   }
 }
 
-
-async function loadMore(page, loading=true) {
+// Memuat halaman mood berikutnya melalui store.
+async function loadMore(_page, loading = true) {
   isLoading.value = loading
   isMovingPage.value = true
 
-  let response = await client.collection("siswa").getList(page, perPage, {
-    filter: `currentMood != null && currentMood != ""`,
-    sort: `-updated`
-  })
-
-  if(response) {
-    for (let i = 0; i < response.items.length; i++) {
-      let d = new Date(response.items[i].updated)
-      let option = {
-        dateStyle: "long",
-        timeStyle: "short"
-      }
-      response.items[i].updated = new Intl.DateTimeFormat("id-ID", option).format(d)
-    }
-
-    moods.value.page = response.page
-    moods.value.perPage = response.perPage
-    moods.value.totalItems = response.totalItems
-    moods.value.totalPages = response.totalPages
-    moods.value.items = moods.value.items.concat(response.items)
-
+  try {
+    await moodStore.loadMore()
+  } finally {
     isLoading.value = false
     isMovingPage.value = false
   }
 }
-
-
-function handleMood(emoji) {
-  console.log(emoji)
-}
-
 
 onMounted(() => {
   getAllMood()

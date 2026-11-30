@@ -51,39 +51,17 @@
 
 
 <script setup vapor>
-let activeClass = ref('list-group-item-active')
-let client = usePocketBaseClient()
-let user = usePocketBaseUser()
-let countUnreadJournalComment = ref(0)
-let countDraft = ref(0)
+import { onMounted, ref } from 'vue'
+import { storeToRefs } from 'pinia'
+import { useJournalStore } from '~/stores/journal'
 
-async function getCountUnreadJournalComment() {
-  let res = await client.collection('jurnal_komentar').getList(1,1, {
-    filter: `idJurnal.siswa.id="${user.user.value.id}" && isOpen=false`
-  })
-  if(res) {
-    countUnreadJournalComment.value = res.totalItems
-  }
-}
+const activeClass = ref('list-group-item-active')
+const journal = useJournalStore()
+const { draftCount: countDraft, unreadCommentCount: countUnreadJournalComment } = storeToRefs(journal)
 
-async function getCountDraft() {
-  let res = await client.collection('jurnal').getList(1,1, {
-    filter: `siswa.id="${user.user.value.id}" && isDraft=true`
-  })
-  if(res) {
-    countDraft.value = res.totalItems
-  }
-}
-
+// Memuat jumlah draft dan komentar yang belum dibaca dari store jurnal.
 onMounted(() => {
-  getCountDraft()
-  getCountUnreadJournalComment()
-  client.collection('jurnal_komentar').subscribe('*', function(e){
-    if(e.action == 'create' || e.action == 'update') getCountUnreadJournalComment()
-  },{})
-  client.collection('jurnal').subscribe('*', function(e){
-    if(e.action == 'create' || e.action == 'update') getCountDraft()
-  },{})
+  journal.fetchNotificationCounts()
 })
 </script>
 

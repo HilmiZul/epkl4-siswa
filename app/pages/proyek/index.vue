@@ -13,7 +13,7 @@
       <div v-if="isProjectCreated" class="card-body">
         <div class="alert alert-secondary">
           <div class="fw-bold">Catatan Guru:</div>
-          <div v-if="catatan_guru" class="pre-text">{{ catatan_guru }}</div>
+          <div v-if="catatanGuru" class="pre-text">{{ catatanGuru }}</div>
           <div v-else class="text-muted fst-italic">(belum ada)</div>
         </div>
 
@@ -62,101 +62,78 @@
 </template>
 
 <script setup vapor>
+import { onMounted, ref } from 'vue'
+import { useAuthStore } from '~/stores/auth'
+import { useProjectStore } from '~/stores/project'
+
 definePageMeta({ middleware: 'auth' })
 useHead({ title: "Proyek — e-PKL / SMKN 4 Tasikmalaya." })
-let user = usePocketBaseUser()
-let client = usePocketBaseClient()
-let siswa_id = user?.user.value.siswa
-let isLoading = ref(true)
-let isSending = ref(false)
-let isSaved = ref(false)
-let isError = ref(false)
-let form = ref({
+
+const auth = useAuthStore()
+const projectStore = useProjectStore()
+const siswaId = auth.user?.siswa ?? ''
+
+const isLoading = ref(true)
+const isSending = ref(false)
+const isSaved = ref(false)
+const form = ref({
   judul: '',
   deskripsi: '',
   url: '',
 })
-let isProjectCreated = ref(false)
-let id_project = ref()
-let catatan_guru = ref('')
+const isProjectCreated = ref(false)
+const idProject = ref('')
+const catatanGuru = ref('')
+const hasMappingIduka = ref(false)
+const hasMappingTeacher = ref(false)
 
-let isLoadingMetaPemetaan = ref(true)
-
-let hasMappingIduka = ref(false)
-let hasMappingTeacher = ref(false)
-
-
+// Mengambil data proyek siswa dari store.
 async function getProject() {
   isLoading.value = true
   isProjectCreated.value = false
 
   try {
-    let res = await client.collection('proyek').getFirstListItem(`siswa='${siswa_id}'`, {
-      expand: `program_keahlian, siswa`
-    })
+    const project = await projectStore.fetchProject(siswaId)
 
-    if(res) {
+    if (project) {
       isProjectCreated.value = true
-      form.value = res
-      id_project.value = res.id
-      catatan_guru.value = res.catatan_guru
-      isLoading.value = false
-    } else {
-      isProjectCreated.value = false
-      isLoading.value = false
+      form.value = { ...project }
+      idProject.value = project.id
+      catatanGuru.value = project.catatan_guru ?? ''
     }
-  } catch (err) {
-    isProjectCreated.value = false
+  } finally {
     isLoading.value = false
   }
 }
 
+// Mengambil status pemetaan IDUKA dan guru pembimbing dari store.
 async function getPemetaanByPeserta() {
-  isLoadingMetaPemetaan.value = true
-  client.autoCancellation(false)
   try {
-    let res = await client.collection('pemetaan').getFirstListItem(`siswa='${siswa_id}'`, {
-      expand: `siswa`
-    })
-    if(res) {
-      // jika sudah pemetaan peserta ke IDUKA maka hasMappingIduka harus true agar bisa serahkan nilai
-      hasMappingIduka.value = true
-      isLoadingMetaPemetaan.value = false
-
-      let res_pemetaan_pembimbing = await client.collection('pemetaan_pembimbing').getFirstListItem(`pembimbing="${res.expand?.siswa.guru_pembimbing}"`)
-      if(res_pemetaan_pembimbing) {
-        // jika sudah pemetaan peserta ke guru maka hasMappingTeacher harus true agar bisa serahkan nilai
-        hasMappingTeacher.value = true
-      }
-    }
-  } catch(err) {
-    isError.value = true
-    isLoadingMetaPemetaan.value = false
+    const flags = await projectStore.fetchMappingFlags(siswaId)
+    hasMappingIduka.value = flags.hasMappingIduka
+    hasMappingTeacher.value = flags.hasMappingTeacher
+  } catch (error) {
     hasMappingIduka.value = false
     hasMappingTeacher.value = false
   }
 }
 
-
+// Menyimpan perubahan proyek melalui store.
 async function updateProject() {
-  isLoading.value = true
   isSending.value = true
-  isError.value = false
   isSaved.value = false
 
   try {
-    let response = await client.collection('proyek').update(id_project.value, form.value)
-    if(response) {
-      isLoading.value = false
-      isSending.value = false
-      isError.value = false
-      isSaved.value = true
-    }
-  } catch (err) {
-    isError.value = true
-    isSaved.value = false
+    const response = await projectStore.updateProject(idProject.value, {
+      judul: form.value.judul ?? '',
+      deskripsi: form.value.deskripsi ?? '',
+      url: form.value.url ?? '',
+    })
+
+    form.value = { ...response }
+    isSaved.value = true
+  } finally {
     isSending.value = false
-    isLoading.value = false
   }
 }
 
@@ -164,7 +141,4 @@ onMounted(() => {
   getProject()
   getPemetaanByPeserta()
 })
-
-
-
 </script>

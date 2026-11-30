@@ -50,54 +50,68 @@
 </template>
 
 <script setup vapor>
+import { onMounted, ref } from 'vue'
+import { useAuthStore } from '~/stores/auth'
+import { useReferenceStore } from '~/stores/reference'
+
 definePageMeta({ middleware: 'auth' })
 useHead({ title: "Identitas IDUKA — e-PKL / SMKN 4 Tasikmalaya." })
-let user = usePocketBaseUser()
-let client = usePocketBaseClient()
-let prokel = user.user.value.program_keahlian
-let peserta_id = user.user.value.siswa
-let isLoading = ref(true)
-let isSaving = ref(false)
-let isSaved = ref(false)
-let form = ref({
+
+const auth = useAuthStore()
+const reference = useReferenceStore()
+const pesertaId = auth.user?.siswa ?? ''
+
+const isLoading = ref(true)
+const isSaving = ref(false)
+const isSaved = ref(false)
+const form = ref({
   "pimpinan": "loading",
   "kontak": "loading",
   "email": "loading",
   "pembimbing_iduka": "loading",
 })
-let meta_pemetaan = ref()
+const meta_pemetaan = ref(null)
 
+// Mengambil data IDUKA siswa dari store referensi.
 async function getIdukaByIdPeserta(loading = true) {
   isLoading.value = loading
-  client.autoCancellation(false)
+
   try {
-    let res = await client.collection('pemetaan').getFirstListItem(`siswa="${peserta_id}"`, {
-      expand: "iduka"
-    })
-    if (res) {
-      isLoading.value = false
-      form.value = res.expand.iduka
-      meta_pemetaan.value = res.expand.iduka
+    const mapping = await reference.fetchStudentMapping(pesertaId)
+    const firstMapping = mapping.items[0]
+    const iduka = firstMapping
+      ? firstMapping.expand?.iduka ?? await reference.fetchIduka(firstMapping.iduka)
+      : null
+
+    if (iduka) {
+      form.value = { ...iduka }
+      meta_pemetaan.value = iduka
+    } else {
+      meta_pemetaan.value = null
     }
-  } catch {
-    meta_pemetaan.value = ""
+  } finally {
     isLoading.value = false
   }
 }
 
+// Menyimpan perubahan identitas IDUKA melalui store referensi.
 async function updateIduka() {
   isSaving.value = true
   isSaved.value = false
-  client.autoCancellation(false)
-  let res = await client.collection('iduka').update(form.value.id, {
-    "pimpinan": form.value.pimpinan,
-    "kontak": form.value.kontak,
-    "email": form.value.email,
-    "pembimbing_iduka": form.value.pembimbing_iduka,
-  })
-  if (res) {
-    isSaving.value = false
+
+  try {
+    const response = await reference.updateIduka(form.value.id, {
+      "pimpinan": form.value.pimpinan,
+      "kontak": form.value.kontak,
+      "email": form.value.email,
+      "pembimbing_iduka": form.value.pembimbing_iduka,
+    })
+
+    form.value = { ...response }
+    meta_pemetaan.value = response
     isSaved.value = true
+  } finally {
+    isSaving.value = false
   }
 }
 

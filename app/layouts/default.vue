@@ -13,7 +13,25 @@
 </template>
 
 <script setup>
+import { onMounted, onUnmounted } from 'vue'
+import { useAuthStore } from '~/stores/auth'
+import { useRealtimeStore } from '~/stores/realtime'
+
 const { isMobile } = useDevice()
+const auth = useAuthStore()
+const realtime = useRealtimeStore()
+
+// Memulai subscription realtime setelah layout utama tampil.
+onMounted(() => {
+  auth.hydrate()
+
+  if (auth.user?.id) void realtime.start(auth.user.id)
+})
+
+// Menghentikan subscription realtime saat layout utama dilepas.
+onUnmounted(() => {
+  void realtime.stop()
+})
 </script>
 
 <style>
