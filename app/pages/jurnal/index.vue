@@ -78,21 +78,16 @@
           </div>
           <div class="row">
             <div class="col-md-12 p-0">
-              <div v-if="!isLoadingJournals" class="mx-3 text-center text-muted smallest">
-                <!-- <span v-if="journals.totalItems" class="float-start">Halaman <span class="fw-bold">{{ journals.page }}</span> dari <span class="fw-bold">{{ journals.totalPages }}</span></span> -->
-                <!-- <span v-if="journals.totalItems">Menampilkan {{ journals.items.length }}  dari {{ journals.totalItems }} Jurnal</span> -->
-                <span v-if="journals.totalItems" class="badge border border-dark text-dark">{{ journals.totalItems }} Jurnal</span>
-              </div>
 
               <!-- Filter by elemen / tujuan pembelajaran -->
-              <div class="mx-3 mt-2 sticky">
-                <select @change="getJournals" v-model="opsiFilterElemen" name="elemen" class="form form-select form-sm">
-                  <option value="" disabled>Filter Jurnal</option>
-                  <option value="Semua">Semua</option>
-                  <option value="sesuai">Sesuai Elemen</option>
-                  <option value="Lain-lain">Tidak Sesuai Elemen</option>
-                </select> 
-              </div>
+              <!-- <div class="mx-3 mt-2 sticky"> -->
+              <!--   <select @change="getJournals" v-model="opsiFilterElemen" name="elemen" class="form form-select form-sm"> -->
+              <!--     <option value="" disabled>Filter Jurnal</option> -->
+              <!--     <option value="Semua">Semua</option> -->
+              <!--     <option value="sesuai">Sesuai Elemen</option> -->
+              <!--     <option value="Lain-lain">Tidak Sesuai Elemen</option> -->
+              <!--   </select>  -->
+              <!-- </div> -->
 
               <div v-if="!isLoadingJournals" class="text-center text-muted fw-bold fs-4">
                 <span v-if="journals.totalItems == 0">
