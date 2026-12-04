@@ -73,7 +73,7 @@
 
               <div class="col-md-3">
                 <div class="mb-3">
-                  <div class="text-muted">Guru Pembimbing</div>
+                  <div class="text-muted" data-bs-toggle="modal" data-bs-target="#info-pembimbing">Guru Pembimbing <i class="bi bi-info-circle"></i></div>
                   <span v-if="peserta?.guru_pembimbing" class="fw-bold text-grey">{{ peserta.expand?.guru_pembimbing?.nama }}</span>
                   <span v-else>Belum pemetaan</span>
                 </div>
@@ -81,7 +81,7 @@
 
               <div class="col-md-3">
                 <div class="mb-3">
-                  <div class="text-muted" data-bs-toggle="modal" data-bs-target="#pic-iduka">PIC IDUKA <i class="bi bi-info-circle"></i></div>
+                  <div class="text-muted" data-bs-toggle="modal" data-bs-target="#pic-iduka">PIC Sekolah <i class="bi bi-info-circle"></i></div>
                   <span v-if="emptyPemetaan">Belum pemetaan</span>
                   <span v-if="iduka?.totalItems < 0" class="fw-bold text-grey">Belum pemetaan</span>
                   <span v-else>
@@ -96,10 +96,28 @@
                 <div class="modal-dialog modal-dialog-centered">
                   <div class="modal-content border border-3 border-dark">
                     <div class="modal-header justify-content-start border-bottom border-bottom-0 fw-bold">
-                      <i class="bi bi-info-circle"></i>&nbsp; PIC IDUKA
+                      <i class="bi bi-info-circle"></i>&nbsp; PIC Sekolah
                     </div>
                     <div class="modal-body">
-                      Guru yang melakukan monitoring dan bertanggungjawab terhadap tempat PKL (IDUKA).
+                      Guru yang melakukan monitoring dan bertanggung jawab terhadap tempat PKL (IDUKA).
+                    </div>
+
+                    <div class="modal-footer border-top border-top-0">
+                      <button class="btn btn-light btn-sm border border-2 border-dark" data-bs-dismiss="modal">Oke</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- modal info guru pembimbing seklah? -->
+              <div class="modal" id="info-pembimbing" tabindex="-1">
+                <div class="modal-dialog modal-dialog-centered">
+                  <div class="modal-content border border-3 border-dark">
+                    <div class="modal-header justify-content-start border-bottom border-bottom-0 fw-bold">
+                      <i class="bi bi-info-circle"></i>&nbsp; Guru Pembimbing
+                    </div>
+                    <div class="modal-body">
+                      Guru yang bertanggung jawab memvalidasi Jurnal dan Leger Nilai, mencetak Rapor dan atau sertifikat.
                     </div>
 
                     <div class="modal-footer border-top border-top-0">
