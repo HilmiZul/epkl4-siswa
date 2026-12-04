@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.3.8 (4 Desember 2026)
+
+Copy
+
+- Memperbaiki label input yang ambigu pada form penyerahan Nilai
+- Menambahkan informasi Guru Pembimbing dan memperbaiki typo PIC Sekolah
+
 ## 3.3.7 (30 November 2026)
 
 - Fix: unsubs. realtime on unmounted to reduce callback and fetch's stack
