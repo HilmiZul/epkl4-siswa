@@ -65,7 +65,7 @@
                       <div v-if="certificate.isValid" class="text-muted fw-bold">Jabatan Penandatangan</div>
                       <label v-else for="pj_penandatangan">Jabatan Penandatangan <span class="text-danger">*</span></label>
                       <span v-if="certificate.isValid" class="fw-bold">{{ certificate.pj_penandatangan }}</span>
-                      <input v-else v-model="form.pj_penandatangan" type="text" id="pj_penandatangan" class="form form-control" placeholder="Contoh: CEO, Direktur, Kepala Dinas..." required>
+                      <input v-else v-model="form.pj_penandatangan" type="text" id="pj_penandatangan" class="form form-control" placeholder="CEO/Direktur/Kepala Bengkel..." required>
                     </div>
                     <div class="mb-4">
                       <div v-if="certificate.isValid" class="text-muted fw-bold">Nama Pejabat Penandatangan</div>
@@ -75,7 +75,7 @@
                     </div>
                     <div class="mb-4">
                       <div v-if="certificate.isValid" class="text-muted fw-bold">Nomor Pegawai</div>
-                      <label v-else for="nomor_pegawai">NIP <span class="text-muted">(opsional)</span></label>
+                      <label v-else for="nomor_pegawai">Nomor Induk <span class="text-muted">(opsional)</span></label>
                       <span v-if="certificate.isValid" class="fw-bold">
                         <span v-if="certificate.nomor_pegawai">{{ certificate.nomor_pegawai }}</span>
                         <span v-else>&#8212;</span>

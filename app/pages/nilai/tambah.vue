@@ -44,11 +44,11 @@
                 <input :disabled="form.nilai_elemen4 < 1" v-model="form.pj_penandatangan" type="text" id="pj_penandatangan" class="form form-control" placeholder="CEO/Direktur/Kepala Bengkel..." required>
               </div>
               <div class="mb-4">
-                <label for="nama_pj_penandatangan">Nama Lengkap Pejabat Penandatangan <span class="text-danger">*</span></label>
+                <label for="nama_pj_penandatangan">Nama Lengkap Pejabat <span class="text-danger">*</span></label>
                 <input :disabled="form.pj_penandatangan < 1" v-model="form.nama_pj_penandatangan" type="text" id="nama_pj_penandatangan" class="form form-control" placeholder="Tulis nama lengkap pejabat..." required>
               </div>
               <div class="mb-4">
-                <label for="nomor_pegawai">NIP <span class="text-muted">(opsional)</span></label>
+                <label for="nomor_pegawai">Nomor Induk <span class="text-muted">(opsional)</span></label>
                 <input v-model="form.nomor_pegawai" type="text" id="nomor_pegawai" class="form form-control" placeholder="Kosongkan jika tidak ada">
               </div>
               <div class="mb-4">
